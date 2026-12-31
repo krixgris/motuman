@@ -1,7 +1,17 @@
+//! Library for controlling MOTU audio interfaces over OSC (UDP) and HTTP (`/datastore`).
+//!
+//! Configuration is loaded from a TOML file via [`config::Config`], and commands are represented
+//! by [`motu::MotuCommand`] and dispatched through [`motu::Motu`].
+
+/// Command-line argument parsing and IPv4 endpoint types.
 pub mod args;
+/// Unit tests for command-line argument parsing in [`args`].
 pub mod args_test;
+/// TOML configuration structs and loader.
 pub mod config;
+/// MIDI message classification, value scaling, and throttling utilities.
 pub mod midi;
+/// MOTU mixer client, command definitions, and OSC/HTTP encoding.
 pub mod motu;
 
 #[cfg(test)]

@@ -1,3 +1,7 @@
+//! Helper utility that reads `./pyrefs/oscconfig.json` (not included in this repository) and
+//! prints TOML-formatted `[midi_mapping_cc]`, `[midi_mapping_note_on]`, and
+//! `[midi_mapping_note_off]` sections to stdout.
+
 // open the json file from ./pyrefs/oscconfig.json
 // deserialize with serde_json. the file contains oscConfig as the top level, and under that is a list of properties, where we want to deserialize into control_change, note_on, note_off which are all structs containing a list of either note numbers or control change numbers, and from those numbers we want to save the address fields
 // we want to save the address fields into a hashmap, where the key is the note number or control change number, and the value is the address

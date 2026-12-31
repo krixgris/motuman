@@ -1,3 +1,5 @@
+//! MOTU mixer client, command types, and OSC/HTTP dispatch.
+
 use crate::config::Config;
 use crate::motu::channel::Channel;
 use crate::motu::channel::ChannelType;
@@ -13,12 +15,16 @@ use std::error::Error;
 
 pub use self::motucommand::MotuCommand;
 
+/// Channel and channel-type abstractions for MOTU mixer endpoints.
 pub mod channel;
+/// Command enum and conversions to HTTP JSON, OSC messages, and config strings.
 pub mod motucommand;
 
 mod osc;
 
+/// Helper trait for constructing an OSC message from an address and float value.
 pub trait OscSender {
+    /// Creates a new message targeting `address` with a single float `value`.
     fn new(address: &str, value: f32) -> Self;
 }
 
@@ -31,6 +37,8 @@ impl OscSender for OscMessage {
     }
 }
 
+/// Client for sending mixer commands to a MOTU audio interface over OSC (UDP) and HTTP
+/// (`/datastore`).
 pub struct Motu {
     http_client_url: String,
     client: osc::OscClient,
@@ -39,6 +47,9 @@ pub struct Motu {
     monitor_groups: HashMap<usize, String>,
 }
 
+/// Builds a JSON object string from commands that have an HTTP datastore representation.
+///
+/// Commands for which [`MotuCommand::http_command`] returns `None` are skipped.
 pub fn json_payload(commands: &[MotuCommand]) -> String {
     let payload = format!(
         "{{{}}}",
@@ -51,6 +62,12 @@ pub fn json_payload(commands: &[MotuCommand]) -> String {
     payload
 }
 impl Motu {
+    /// Creates a new [`Motu`] client targeting `ip:port` for OSC and `http://{ip}/datastore` for
+    /// HTTP batch updates, using channel metadata cloned from `config`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the local UDP socket for OSC cannot be bound.
     pub fn new(ip: &str, port: &str, config: &Config) -> Result<Motu, Box<dyn Error>> {
         let client = osc::OscClient::new(&format!("{}:{}", ip, port))?;
         let http_client_url = format!("http://{}/datastore", ip);
@@ -63,6 +80,17 @@ impl Motu {
         })
     }
 
+    /// Expands and dispatches a slice of [`MotuCommand`] values to the MOTU interface.
+    ///
+    /// Macro commands (`Init`, `EnableMonitoring`, `DisableMonitoring`, `ToggleSend`) are expanded
+    /// into individual mixer commands and filtered to those with an OSC representation. Batches of
+    /// 10 or more commands are sent via a single form-encoded HTTP `POST` (`json=...`) to
+    /// `/datastore`; smaller batches are sent individually over UDP OSC.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the HTTP batch request fails. Individual OSC send failures panic via
+    /// `unwrap()`.
     // runs the vector of commands
     pub fn run(&self, commands: &[MotuCommand]) -> Result<(), Box<dyn Error>> {
         let commands: Vec<MotuCommand> = commands
@@ -170,6 +198,8 @@ impl Motu {
         commands
     }
 
+    /// Prints sorted lists of configured channels, auxiliary channels, and monitor groups to
+    /// stdout.
     pub fn print_settings(&self) -> Result<(), Box<dyn Error>> {
         let mut keys: Vec<_> = self.channels.keys().collect();
         keys.sort();
@@ -192,6 +222,14 @@ impl Motu {
 
         Ok(())
     }
+    /// Encodes a single [`MotuCommand`] as an OSC message with a float argument and sends it over
+    /// UDP.
+    ///
+    /// If the formatted value string cannot be parsed as `f32`, it defaults to `0.0`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `command` has no OSC representation.
     pub fn send(&self, command: MotuCommand) -> Result<(), Box<dyn Error>> {
         let (command, value) = match command.osc_command() {
             Some((command, value)) => (command, value),

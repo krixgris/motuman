@@ -1,3 +1,5 @@
+//! Command enum and conversions to MOTU HTTP JSON fragments, OSC messages, and config strings.
+
 // motucommand from motu.rs goes here
 // Path: src/motu/motu.rs
 
@@ -6,30 +8,61 @@ use std::fmt::Display;
 
 const MAX_AUX_CHANNELS: usize = 8;
 
+/// High-level and direct mixer commands supported by [`crate::motu::Motu`].
+///
+/// String representations parsed via [`FromStr`](std::str::FromStr) use the syntax:
+/// `vol(ch)`, `send(ch,aux)`, `send(ch,aux1,aux2,...)`, `mute(ch)`, `unmute(ch)`, `monitor(on)`,
+/// `monitor(off)`, `print`, and `init`.
 #[derive(Debug, PartialEq, Clone)]
 pub enum MotuCommand {
+    /// Unmute all configured monitor groups (expanded by [`crate::motu::Motu::run`]).
     EnableMonitoring,
+    /// Mute all configured monitor groups (expanded by [`crate::motu::Motu::run`]).
     DisableMonitoring,
+    /// Print configured channels, auxiliary channels, and monitor groups.
     PrintSettings,
+    /// Set a channel's matrix fader level.
     Volume {
+        /// Target channel.
         channel: Channel,
+        /// Fader level.
         volume: f32,
     },
+    /// Set a channel's send level to an auxiliary bus.
     Send {
+        /// Source channel.
         channel: Channel,
+        /// Destination auxiliary channel.
         aux_channel: Channel,
+        /// Send level.
         value: f32,
     },
+    /// Mute a channel (`matrix/mute = 1`).
     Mute(Channel),
+    /// Unmute a channel (`matrix/mute = 0`).
     Unmute(Channel),
+    /// Reset configured channels to volume `1.0`, all channel-to-aux sends to `0.0`, and unmute
+    /// all monitor groups (expanded by [`crate::motu::Motu::run`]).
     Init,
+    /// Cycle through bitmask combinations of active aux sends (`0.0`/`1.0`) for a channel.
     ToggleSend {
+        /// Source channel.
         channel: Channel,
+        /// Destination auxiliary channels indexed by bits of `active_sends`.
         aux_channels: Vec<Channel>,
+        /// Bitmask of currently enabled aux sends.
         active_sends: u8,
     },
 }
 impl MotuCommand {
+    /// Formats this command as a JSON key-value fragment for the MOTU HTTP datastore API.
+    ///
+    /// Returns `None` for macro commands (`EnableMonitoring`, `DisableMonitoring`,
+    /// `PrintSettings`, `Init`).
+    ///
+    /// # Panics
+    ///
+    /// Panics with `todo!()` if called on [`MotuCommand::ToggleSend`].
     pub fn http_command(&self) -> Option<String> {
         let endpoint_value: Option<String> = match self {
             MotuCommand::EnableMonitoring => {
@@ -82,6 +115,10 @@ impl MotuCommand {
 
         endpoint_value
     }
+    /// Formats this command as an `(osc_address, value_string)` pair.
+    ///
+    /// Returns `None` for macro commands (`EnableMonitoring`, `DisableMonitoring`,
+    /// `PrintSettings`, `Init`) and [`MotuCommand::ToggleSend`].
     pub fn osc_command(&self) -> Option<(String, String)> {
         let osc_command: Option<(String, String)> = match self {
             MotuCommand::EnableMonitoring => {
@@ -143,6 +180,11 @@ impl MotuCommand {
         };
         osc_command
     }
+    /// Updates the parameter value for stateful commands.
+    ///
+    /// Sets `volume` on [`MotuCommand::Volume`], `value` on [`MotuCommand::Send`], and advances the
+    /// `active_sends` bitmask (wrapping back to `0` after all combinations) on
+    /// [`MotuCommand::ToggleSend`]. Other variants are unchanged.
     pub fn set_value(&mut self, new_value: f32) {
         match self {
             MotuCommand::Volume { channel: _, volume } => *volume = new_value,

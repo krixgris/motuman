@@ -1,3 +1,6 @@
+//! Experimental helper for querying a MOTU datastore endpoint using HTTP `ETag` conditional
+//! GET requests. Targets the hardcoded URL `http://192.168.1.167/datastore/mix`.
+
 use reqwest::{
     blocking::Client,
     blocking::Response,

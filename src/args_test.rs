@@ -1,3 +1,5 @@
+//! Unit tests for [`crate::args`].
+
 #[cfg(test)]
 mod tests {
     // use super::*;

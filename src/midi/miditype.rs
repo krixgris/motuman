@@ -1,10 +1,17 @@
+//! Classification of MIDI message status types.
+
 use std::fmt::Display;
 
+/// Supported MIDI message types decoded from the upper nibble of a status byte.
 #[derive(Debug)]
 pub enum MidiType {
+    /// Control Change (`0xBn`).
     CC,
+    /// Note On (`0x9n`).
     NoteOn,
+    /// Note Off (`0x8n`).
     NoteOff,
+    /// Unrecognized or invalid MIDI message (`0xFF` when converted to `u8`).
     Undefined,
 }
 
