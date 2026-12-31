@@ -65,10 +65,12 @@ impl Motu {
 
     // runs the vector of commands
     pub fn run(&self, commands: &[MotuCommand]) -> Result<(), Box<dyn Error>> {
-        let commands: Vec<MotuCommand> = commands
-            .clone()
-            .iter()
-            .flat_map(|command| self.process_commands(command))
+        let mut processed_commands = Vec::new();
+        for command in commands {
+            processed_commands.extend(self.process_commands(command)?);
+        }
+        let commands: Vec<MotuCommand> = processed_commands
+            .into_iter()
             .filter(|command| command.osc_command().is_some())
             .collect();
         if commands.len() >= 10 {
@@ -89,21 +91,21 @@ impl Motu {
                 .send()?;
             // Check if the request was successful
             if !response.status().is_success() {
-                println!("Request failed with status: {}", response.status());
+                return Err(format!("Request failed with status: {}", response.status()).into());
             }
         } else {
-            commands.into_iter().for_each(|command| {
-                self.send(command).unwrap();
-            });
+            for command in commands {
+                self.send(command)?;
+            }
         }
         Ok(())
     }
 
-    fn process_commands(&self, command: &MotuCommand) -> Vec<MotuCommand> {
+    fn process_commands(&self, command: &MotuCommand) -> Result<Vec<MotuCommand>, Box<dyn Error>> {
         let mut commands: Vec<MotuCommand> = vec![];
         match command {
             MotuCommand::PrintSettings => {
-                let _ = self.print_settings();
+                self.print_settings()?;
             }
             MotuCommand::EnableMonitoring => {
                 for group_index in self.monitor_groups.keys() {
@@ -167,7 +169,7 @@ impl Motu {
                 commands.push(command.clone());
             }
         }
-        commands
+        Ok(commands)
     }
 
     pub fn print_settings(&self) -> Result<(), Box<dyn Error>> {
@@ -197,9 +199,9 @@ impl Motu {
             Some((command, value)) => (command, value),
             None => return Err("No message found".into()),
         };
-        let message = OscMessage::new(&command, value.parse::<f32>().unwrap_or_default());
+        let message = OscMessage::new(&command, value.parse::<f32>()?);
         let packet = OscPacket::Message(message);
-        let _ = self.client.send(packet);
+        self.client.send(packet)?;
         Ok(())
     }
 }

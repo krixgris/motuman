@@ -89,4 +89,72 @@ mod tests {
         // Add assertions here to check that send is set correctly
         Ok(())
     }
+
+    #[test]
+    fn test_send_returns_err_on_invalid_address() -> Result<(), Box<dyn Error>> {
+        let mock_config = get_mock_config();
+        let motu = Motu::new("127.0.0.1", "99999", &mock_config)?;
+        let result = motu.send(MotuCommand::Volume {
+            channel: Channel::new(1, ChannelType::Chan),
+            volume: 1.0,
+        });
+        assert!(result.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn test_run_propagates_send_err() -> Result<(), Box<dyn Error>> {
+        let mock_config = get_mock_config();
+        let motu = Motu::new("127.0.0.1", "99999", &mock_config)?;
+        let commands = vec![MotuCommand::Volume {
+            channel: Channel::new(1, ChannelType::Chan),
+            volume: 1.0,
+        }];
+        let result = motu.run(&commands);
+        assert!(result.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn test_send_returns_err_when_no_osc_command() -> Result<(), Box<dyn Error>> {
+        let mock_config = get_mock_config();
+        let motu = Motu::new("127.0.0.1", "8000", &mock_config)?;
+        let result = motu.send(MotuCommand::EnableMonitoring);
+        assert!(result.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn test_run_returns_err_on_http_error_status() -> Result<(), Box<dyn Error>> {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let port = listener.local_addr()?.port();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept failed");
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf);
+            stream
+                .write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")
+                .expect("write failed");
+            stream.flush().expect("flush failed");
+        });
+
+        let mock_config = get_mock_config();
+        let motu = Motu::new(&format!("127.0.0.1:{port}"), "8000", &mock_config)?;
+        let commands: Vec<MotuCommand> = (1..=10)
+            .map(|ch| MotuCommand::Volume {
+                channel: Channel::new(ch, ChannelType::Chan),
+                volume: 0.5,
+            })
+            .collect();
+        let result = motu.run(&commands);
+        server.join().expect("server thread panicked");
+
+        let err = result.expect_err("expected HTTP error status to return Err");
+        assert!(err.to_string().contains("500"), "unexpected error: {err}");
+        Ok(())
+    }
 }
