@@ -48,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if response.status().is_success() {
         println!("Request successful!");
     } else {
-        println!("Request failed with status: {}", response.status());
+        return Err(format!("Request failed with status: {}", response.status()).into());
     }
 
     Ok(())

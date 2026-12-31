@@ -51,9 +51,9 @@ impl MidiMessage for &[u8] {
 }
 
 fn main() {
-    match run() {
-        Ok(_) => (),
-        Err(err) => println!("Error: {}", err),
+    if let Err(err) = run() {
+        eprintln!("Error: {}", err);
+        std::process::exit(1);
     }
 }
 
@@ -64,10 +64,14 @@ fn run() -> Result<(), Box<dyn Error>> {
         std::process::exit(1);
     });
 
-    let midi_input_device = config.midi_config.clone().unwrap().input;
+    let midi_config = config
+        .midi_config
+        .as_ref()
+        .ok_or("Missing midi_config in config file")?;
+    let midi_input_device = &midi_config.input;
 
     let mut midi_commands: Vec<MidiCommand> = Vec::new();
-    let midi_channel = config.midi_config.clone().unwrap().midi_channel - 1;
+    let midi_channel = midi_config.midi_channel - 1;
 
     let midi_commands_cc: Vec<MidiCommand> = config
         .midi_mapping_cc
@@ -126,17 +130,22 @@ fn run() -> Result<(), Box<dyn Error>> {
     // Get an input port (read from console if multiple are available)
     let in_ports = midi_in.ports();
     for port in &in_ports {
-        println!("Found input port: {}", midi_in.port_name(port).unwrap());
+        println!("Found input port: {}", midi_in.port_name(port)?);
     }
 
     // if midi_input_device exists in in_ports, then use that port, otherwise, use the match statement below
-    let in_port = match in_ports.iter().find(|port| {
-        midi_in
-            .port_name(port)
-            .unwrap()
+    let mut matched_port = None;
+    for port in &in_ports {
+        if midi_in
+            .port_name(port)?
             .to_lowercase()
             .contains(&midi_input_device.to_lowercase())
-    }) {
+        {
+            matched_port = Some(port);
+            break;
+        }
+    }
+    let in_port = match matched_port {
         Some(port) => port,
         None => {
             println!(
@@ -148,14 +157,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                 1 => {
                     println!(
                         "Choosing the only available input port: {}",
-                        midi_in.port_name(&in_ports[0]).unwrap()
+                        midi_in.port_name(&in_ports[0])?
                     );
                     &in_ports[0]
                 }
                 _ => {
                     println!("\nAvailable input ports:");
                     for (i, p) in in_ports.iter().enumerate() {
-                        println!("{}: {}", i, midi_in.port_name(p).unwrap());
+                        println!("{}: {}", i, midi_in.port_name(p)?);
                     }
                     print!("Please select input port: ");
                     stdout().flush()?;
@@ -182,13 +191,15 @@ fn run() -> Result<(), Box<dyn Error>> {
                     midi_command.message[0] == message[0] && midi_command.message[1] == message[1]
                 });
                 if let Some(midi_command) = midi_command {
-                    // will always be Ok()
-                    let _ = midi_command.set_midi_value(message[2]);
+                    if let Err(err) = midi_command.set_midi_value(message[2]) {
+                        eprintln!("Error setting MIDI value: {err}");
+                        return;
+                    }
 
                     if midi_command.do_throttle() {
-                        motu_interface
-                            .run(&midi_command.motu_commands())
-                            .expect("error running motu command.");
+                        if let Err(err) = motu_interface.run(&midi_command.motu_commands()) {
+                            eprintln!("Error running motu command: {err}");
+                        }
                     }
                 }
                 // println!(

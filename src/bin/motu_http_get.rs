@@ -48,20 +48,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 response
                     .headers()
                     .get("ETag")
-                    .expect("No ETag in response")
+                    .ok_or("No ETag in response")?
                     .clone(),
                 response.text()?,
             );
 
             println!("New ETag: {}", etag.to_str()?);
             let json_value: Value = serde_json::from_str(&body)?;
-            for key in json_value.as_object().unwrap().keys() {
+            for key in json_value
+                .as_object()
+                .ok_or("Expected JSON object in response")?
+                .keys()
+            {
                 println!("{}: {}", key, json_value[key]);
             }
 
             println!("Response body: {}", body);
         } else {
-            println!("Request failed with status: {}", response.status());
+            return Err(format!("Request failed with status: {}", response.status()).into());
         }
     } else {
         println!("ETag not found in the response headers");
