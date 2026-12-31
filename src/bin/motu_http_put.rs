@@ -1,3 +1,6 @@
+//! Experimental, incomplete helper demonstrating an HTTP POST request to the hardcoded URL
+//! `http://192.168.1.167/datastore/mix`. Currently sends an empty `payload`.
+
 use motuman::motu::channel::Channel;
 use motuman::motu::{channel::ChannelType, MotuCommand};
 use reqwest::{

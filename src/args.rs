@@ -1,8 +1,15 @@
+//! Command-line argument parsing and IPv4 endpoint types.
+
 use crate::motu;
 use clap::Parser;
 use serde::Deserialize;
 use std::fmt;
 
+/// An IPv4 address stored as four octets.
+///
+/// Parsing via [`FromStr`](std::str::FromStr) returns an error when the input does not consist of
+/// four dot-separated `u8` values. Converting with [`From<&str>`] falls back to `0.0.0.0` on
+/// invalid input.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Default)]
 pub struct IpAddress {
     octets: [u8; 4],
@@ -59,9 +66,16 @@ impl fmt::Display for IpAddress {
     }
 }
 
+/// An IPv4 address paired with a port number.
+///
+/// Parsing via [`FromStr`](std::str::FromStr) accepts `"ip"` or `"ip:port"`, defaulting the port
+/// to `8000` when omitted. Converting with [`From<&str>`] falls back to `0.0.0.0:8000` on invalid
+/// input.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Default)]
 pub struct IpEndpoint {
+    /// Target IPv4 address.
     pub address: IpAddress,
+    /// Target port number.
     pub port: u16,
 }
 
@@ -72,6 +86,13 @@ impl fmt::Display for IpEndpoint {
 }
 
 impl IpEndpoint {
+    /// Parses an endpoint string (`"ip"` or `"ip:port"`) into an [`IpEndpoint`].
+    ///
+    /// Defaults the port to `8000` if omitted.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `address` is not a valid IPv4 endpoint string.
     pub fn new(address: String) -> Self {
         address.parse::<IpEndpoint>().unwrap()
     }
@@ -142,42 +163,62 @@ impl std::convert::From<&str> for IpEndpoint {
     }
 }
 
+/// Command-line arguments accepted by the `motuman` binary.
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 pub struct Args {
+    /// Path to the TOML configuration file.
     #[arg(long, default_value = "./motu_config.toml")]
     pub config: String,
+    /// Enable (`true`, unmute) or disable (`false`, mute) all configured monitor groups.
     #[arg(short, long)]
     pub monitor: Option<bool>,
+    /// Target channel number, used with `--vol` and/or `--aux-channel`.
     #[arg(short, long)]
     pub channel: Option<i32>,
+    /// Fader volume level for `--channel`.
     #[arg(long = "vol")]
     pub volume: Option<f32>,
+    /// Target MOTU IPv4 endpoint (`IP` or `IP:PORT`), overriding `[network].ip_address`.
     #[arg(long = "ip")]
     pub ip_address: Option<IpEndpoint>,
+    /// Port number option. Note: [`Config::build`](crate::config::Config::build) currently uses
+    /// the port from `--ip` or `[network].ip_address` instead of this field.
     #[arg(long = "port", default_value = "8000")]
     pub port: Option<u16>,
+    /// Print configured channels, auxiliary channels, and monitor groups.
     #[arg(short, long)]
     pub list_channels: bool,
+    /// Target auxiliary channel number for a send (requires `--channel`).
     #[arg(short, long)]
     pub aux_channel: Option<i32>,
+    /// Aux send level used with `--channel` and `--aux-channel` (defaults to `0.0` if omitted).
     #[arg(short, long)]
     pub send_amount: Option<f32>,
+    /// Initialize configured channels, aux sends, and monitor groups.
     #[arg(short, long)]
     pub init: bool,
+    /// Verbose output flag (currently parsed but unused).
     #[arg(short, long)]
     pub verbose: bool,
 }
 
 impl Args {
+    /// Parses command-line arguments from the current process environment.
     pub fn init() -> Self {
         Self::parse()
     }
 
+    /// Returns a clone of the configured TOML file path.
     pub fn config_file_name(&self) -> String {
         self.config.clone()
     }
 
+    /// Converts the parsed CLI flags into an ordered list of [`motu::MotuCommand`] values.
+    ///
+    /// Commands are emitted in the order: `Init`, `EnableMonitoring`/`DisableMonitoring`, `Send`,
+    /// `Volume`, and `PrintSettings`. `Send` and `Volume` are only emitted when `channel` is also
+    /// set (`Send` additionally requires `aux_channel`, defaulting its value to `0.0`).
     pub fn motu_commands(&self) -> Vec<motu::MotuCommand> {
         let mut motu_commands: Vec<motu::MotuCommand> = vec![];
 

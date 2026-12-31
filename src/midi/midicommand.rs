@@ -1,16 +1,25 @@
+//! MIDI message wrapper with value easing and rate throttling.
+
 use crate::motu::MotuCommand;
 
+/// Associates a 3-byte MIDI message with a [`MotuCommand`], tracking value and timestamp deltas
+/// for throttling and applying circular easing to incoming MIDI values.
 #[derive(Debug)]
 pub struct MidiCommand {
+    /// Raw 3-byte MIDI message (`[status, data1, data2]`).
     // message field should be an array of 3 u8
     pub message: [u8; 3],
     midi_value: u8,
     prev_midi_value: u8,
+    /// Target MOTU command updated when new MIDI values arrive.
     pub motu_command: MotuCommand,
     timestamp: u64,
     prev_timestamp: u64,
 }
 impl MidiCommand {
+    /// Creates a new [`MidiCommand`] from a 3-byte MIDI message slice and target command.
+    ///
+    /// Returns `None` if `message.len() != 3`.
     pub fn new(message: &[u8], motu_command: MotuCommand) -> Option<Self> {
         if message.len() == 3 {
             let mut message_array: [u8; 3] = [0; 3];
@@ -28,17 +37,22 @@ impl MidiCommand {
         }
     }
 
+    /// Returns the absolute difference between the current and previously accepted MIDI values.
     pub fn delta_value(&self) -> f32 {
         // abs delta value
         (self.midi_value as f32 - self.prev_midi_value as f32).abs()
     }
 
+    /// Returns the elapsed time in milliseconds between the previous and current timestamps.
     pub fn delta_time(&self) -> u64 {
         self.timestamp - self.prev_timestamp
     }
 
-    /// Determines whether the MIDI command should be throttled based on the delta time and delta value.
-    /// Returns `true` if the command should be throttled, `false` otherwise.
+    /// Checks whether the command passes the rate-throttling rules and should be sent.
+    ///
+    /// Returns `true` when the command should be dispatched (sufficient time/value delta elapsed,
+    /// a jump greater than `30`, or a value near either endpoint `<= 2` / `>= 125`), and updates
+    /// the stored previous value and timestamp. Returns `false` if the update should be skipped.
     pub fn do_throttle(&mut self) -> bool {
         let delta_time = self.delta_time();
         let delta_value = {
@@ -66,6 +80,13 @@ impl MidiCommand {
         }
     }
 
+    /// Updates the stored MIDI value (`0..=127`), records the current Unix timestamp in
+    /// milliseconds, and updates [`MidiCommand::motu_command`] using a circular easing curve
+    /// (`1.0 - (1.0 - x * x).sqrt()`, where `x = midi_value / 127.0`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the system clock is before the Unix epoch.
     pub fn set_midi_value(&mut self, midi_value: u8) -> Result<(), String> {
         self.midi_value = midi_value;
         self.prev_timestamp = self.timestamp;
@@ -78,6 +99,7 @@ impl MidiCommand {
         Ok(())
     }
 
+    /// Returns a single-element vector containing a clone of [`MidiCommand::motu_command`].
     pub fn motu_commands(&self) -> Vec<MotuCommand> {
         vec![self.motu_command.clone()]
     }

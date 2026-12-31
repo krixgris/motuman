@@ -1,3 +1,11 @@
+//! MIDI-to-MOTU bridge binary.
+//!
+//! Reads `./motu_config.toml`, opens the configured MIDI input port (falling back to the sole
+//! available port or an interactive selection prompt), maps incoming CC, Note On, and Note Off
+//! messages on `midi_config.midi_channel` to [`motuman::motu::MotuCommand`] values, applies easing
+//! and throttling, and dispatches them via [`motuman::motu::Motu`]. Type `Q` and press Enter to
+//! exit.
+
 use std::error::Error;
 use std::io::{stdin, stdout, Write};
 

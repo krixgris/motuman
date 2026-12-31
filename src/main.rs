@@ -1,12 +1,21 @@
+//! Default CLI binary for `motuman`.
+//!
+//! Parses command-line options with [`motuman::args::Args`], loads the TOML configuration with
+//! [`motuman::config::Config::build`], and executes the resulting commands through
+//! [`motuman::motu::Motu`].
+
 use motuman::{args::Args, config, motu};
 use std::env;
 use std::process;
 
 use std::net::IpAddr;
 
+/// An IP address paired with a port number.
 #[derive(Debug)]
 pub struct IpEndpoint {
+    /// Target IP address.
     pub ip_address: IpAddr,
+    /// Target port number.
     pub port: u16,
 }
 
