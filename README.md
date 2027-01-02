@@ -51,7 +51,7 @@ cargo doc --no-deps --open
 ### CLI (`motuman`)
 
 ```sh
-cargo run -- [OPTIONS]
+cargo run -- [OPTIONS] [COMMAND]...
 ```
 
 | Option | Default | Description |
@@ -67,6 +67,7 @@ cargo run -- [OPTIONS]
 | `-i, --init` | `false` | Reset all configured channels to volume `1.0`, all channel-to-aux sends to `0.0`, and unmute all monitor groups |
 | `-l, --list-channels` | `false` | Print configured channels, aux channels, and monitor groups |
 | `-v, --verbose` | `false` | Currently parsed but unused |
+| `[COMMAND]...` | — | Compact per-channel commands to set multiple channels in one invocation: `<ch>/v/<vol>` (or `vol`), `<ch>/s/<aux>/<val>` (or `send`), `<ch>/m` (`mute`, `<ch>/m/1`, `<ch>/m/0`), `<ch>/u` (`unmute`) |
 
 Examples:
 
@@ -79,6 +80,9 @@ cargo run -- --ip 192.168.1.167:9998 --channel 2 --vol 0.75
 
 # Set channel 2 send to aux channel 4 to 0.5
 cargo run -- --channel 2 --aux-channel 4 --send-amount 0.5
+
+# Set multiple channels in a single command (volume, aux send, mute/unmute)
+cargo run -- 2/v/1.0 2/s/1/0.5 4/v/0.0 3/m 5/u
 
 # Mute all configured monitor groups
 cargo run -- --monitor false

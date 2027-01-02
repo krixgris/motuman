@@ -163,6 +163,120 @@ impl std::convert::From<&str> for IpEndpoint {
     }
 }
 
+/// A compact per-channel command parsed from slash-separated CLI arguments.
+///
+/// Supported formats (verbs are matched case-insensitively):
+/// - `<channel>/v/<volume>` or `<channel>/vol/<volume>` — set fader volume ([`motu::MotuCommand::Volume`])
+/// - `<channel>/s/<aux>/<value>` or `<channel>/send/<aux>/<value>` — set aux send ([`motu::MotuCommand::Send`])
+/// - `<channel>/m`, `<channel>/mute`, `<channel>/m/1`, `<channel>/m/true`, `<channel>/m/on` — mute channel ([`motu::MotuCommand::Mute`])
+/// - `<channel>/u`, `<channel>/unmute`, `<channel>/m/0`, `<channel>/m/false`, `<channel>/m/off` — unmute channel ([`motu::MotuCommand::Unmute`])
+#[derive(Debug, Clone, PartialEq)]
+pub struct CliCommand(pub motu::MotuCommand);
+
+impl From<CliCommand> for motu::MotuCommand {
+    fn from(cmd: CliCommand) -> Self {
+        cmd.0
+    }
+}
+
+impl fmt::Display for CliCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl std::str::FromStr for CliCommand {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let trimmed = s.trim();
+        let parts: Vec<&str> = trimmed.split('/').collect();
+        if parts.len() < 2 {
+            return Err(format!(
+                "Invalid command '{s}': expected '<channel>/<verb>[/<args>...]' (e.g. '2/v/1.0', '2/s/1/0.5', '4/m', '4/u')"
+            ));
+        }
+
+        let channel_num = parts[0]
+            .parse::<i32>()
+            .map_err(|_| format!("Invalid channel number '{}' in command '{s}'", parts[0]))?;
+        let channel = motu::channel::Channel::new(channel_num, motu::channel::ChannelType::Chan);
+        let verb = parts[1].to_ascii_lowercase();
+
+        let command = match verb.as_str() {
+            "v" | "vol" | "volume" => {
+                if parts.len() != 3 {
+                    return Err(format!(
+                        "Invalid volume command '{s}': expected '<channel>/v/<volume>'"
+                    ));
+                }
+                let volume = parts[2]
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(|| format!("Invalid volume value '{}' in command '{s}'", parts[2]))?;
+                motu::MotuCommand::Volume { channel, volume }
+            }
+            "s" | "send" => {
+                if parts.len() != 4 {
+                    return Err(format!(
+                        "Invalid send command '{s}': expected '<channel>/s/<aux>/<value>'"
+                    ));
+                }
+                let aux_num = parts[2].parse::<i32>().map_err(|_| {
+                    format!("Invalid aux channel number '{}' in command '{s}'", parts[2])
+                })?;
+                let value = parts[3]
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .ok_or_else(|| format!("Invalid send value '{}' in command '{s}'", parts[3]))?;
+                motu::MotuCommand::Send {
+                    channel,
+                    aux_channel: motu::channel::Channel::new(
+                        aux_num,
+                        motu::channel::ChannelType::Aux,
+                    ),
+                    value,
+                }
+            }
+            "m" | "mute" => match parts.len() {
+                2 => motu::MotuCommand::Mute(channel),
+                3 => match parts[2].to_ascii_lowercase().as_str() {
+                    "1" | "true" | "on" => motu::MotuCommand::Mute(channel),
+                    "0" | "false" | "off" => motu::MotuCommand::Unmute(channel),
+                    other => {
+                        return Err(format!(
+                            "Invalid mute state '{other}' in command '{s}': expected 1/0, true/false, or on/off"
+                        ));
+                    }
+                },
+                _ => {
+                    return Err(format!(
+                        "Invalid mute command '{s}': expected '<channel>/m' or '<channel>/m/<1|0>'"
+                    ));
+                }
+            },
+            "u" | "unmute" => {
+                if parts.len() != 2 {
+                    return Err(format!(
+                        "Invalid unmute command '{s}': expected '<channel>/u'"
+                    ));
+                }
+                motu::MotuCommand::Unmute(channel)
+            }
+            _ => {
+                return Err(format!(
+                    "Unknown verb '{}' in command '{s}': expected v/vol, s/send, m/mute, or u/unmute",
+                    parts[1]
+                ));
+            }
+        };
+
+        Ok(CliCommand(command))
+    }
+}
+
 /// Command-line arguments accepted by the `motuman` binary.
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
@@ -201,6 +315,9 @@ pub struct Args {
     /// Verbose output flag (currently parsed but unused).
     #[arg(short, long)]
     pub verbose: bool,
+    /// Compact per-channel commands (e.g. `2/v/1.0`, `2/s/1/0.5`, `4/m`, `4/u`).
+    #[arg(value_name = "COMMAND")]
+    pub commands: Vec<CliCommand>,
 }
 
 impl Args {
@@ -217,8 +334,9 @@ impl Args {
     /// Converts the parsed CLI flags into an ordered list of [`motu::MotuCommand`] values.
     ///
     /// Commands are emitted in the order: `Init`, `EnableMonitoring`/`DisableMonitoring`, `Send`,
-    /// `Volume`, and `PrintSettings`. `Send` and `Volume` are only emitted when `channel` is also
-    /// set (`Send` additionally requires `aux_channel`, defaulting its value to `0.0`).
+    /// `Volume`, any positional compact [`Self::commands`] in argument order, and `PrintSettings`.
+    /// Flag-based `Send` and `Volume` are only emitted when `channel` is also set (`Send`
+    /// additionally requires `aux_channel`, defaulting its value to `0.0`).
     pub fn motu_commands(&self) -> Vec<motu::MotuCommand> {
         let mut motu_commands: Vec<motu::MotuCommand> = vec![];
 
@@ -254,6 +372,8 @@ impl Args {
                 volume,
             })
         }
+
+        motu_commands.extend(self.commands.iter().map(|cmd| cmd.0.clone()));
 
         let list_channels = self.list_channels;
         if list_channels {
